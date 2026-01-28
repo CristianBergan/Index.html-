@@ -1,0 +1,155 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Planet Evolution - Multi-Collector</title>
+  <style>
+    body { margin:0; padding:0; background:#000; overflow:hidden; touch-action:none; }
+    #ui { 
+      position:absolute; left:20px; top:20px; color:#fff; 
+      font:bold 20px 'Orbitron', sans-serif; pointer-events:none; z-index: 10;
+    }
+    #achievement {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+      color: #ffda44; font: bold 30px 'Orbitron', sans-serif; text-align: center;
+      text-shadow: 0 0 20px rgba(255, 218, 68, 0.8); z-index: 10001;
+      pointer-events: none; transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    .show-achiev { transform: translate(-50%, -50%) scale(1.2) !important; opacity: 1; }
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+</head>
+<body>
+  <div id="ui">Intensità: 0 | Pianeti: 1</div>
+  <div id="achievement">SISTEMA ESPANSO!<br>✨ NUOVA ORBITA ✨</div>
+
+  <script>
+  (() => {
+    const config = {
+      type: Phaser.AUTO,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      backgroundColor: '#010105',
+      physics: { default: 'arcade' },
+      scene: { create, update },
+      scale: { mode: Phaser.Scale.RESIZE, autoCenter: Phaser.Scale.CENTER_BOTH }
+    };
+
+    const game = new Phaser.Game(config);
+    let player, stars, satellites;
+    let intensity = 0;
+    const GOAL = 7500;
+    let targetX, targetY, flash, uiText, achievDiv;
+
+    function create() {
+      const scene = this;
+      uiText = document.getElementById('ui');
+      achievDiv = document.getElementById('achievement');
+      targetX = scene.cameras.main.centerX;
+      targetY = scene.cameras.main.centerY;
+
+      // Sfondo
+      for(let i=0; i<200; i++) {
+        scene.add.circle(Phaser.Math.Between(-3000, 3000), Phaser.Math.Between(-3000, 3000), 1, 0x444444);
+      }
+
+      // Gruppo stelle e satelliti
+      stars = scene.physics.add.group();
+      satellites = scene.physics.add.group(); // Ora i satelliti sono un gruppo fisico
+
+      // Pianeta principale
+      player = scene.add.circle(targetX, targetY, 30, 0x00d2ff).setStrokeStyle(3, 0xffffff);
+      scene.physics.add.existing(player);
+      player.body.setCircle(30);
+      player.setDepth(100);
+
+      // Input
+      scene.input.on('pointermove', p => { if(p.isDown) { targetX = p.worldX; targetY = p.worldY; }});
+      scene.input.on('pointerdown', p => { targetX = p.worldX; targetY = p.worldY; });
+
+      // Camera
+      scene.cameras.main.startFollow(player, true, 0.05, 0.05);
+
+      // Flash
+      flash = scene.add.rectangle(0, 0, scene.cameras.main.width, scene.cameras.main.height, 0xffffff)
+        .setOrigin(0).setScrollFactor(0).setAlpha(0).setDepth(10000);
+
+      // Spawn stelle
+      for(let i=0; i<120; i++) spawnStar(scene);
+
+      // Collisioni: Sia il player che i satelliti raccolgono stelle
+      scene.physics.add.overlap(player, stars, collectStar, null, scene);
+      scene.physics.add.overlap(satellites, stars, collectStar, null, scene);
+    }
+
+    function spawnStar(scene) {
+      const x = player.x + Phaser.Math.Between(-700, 700);
+      const y = player.y + Phaser.Math.Between(-700, 700);
+      const size = Phaser.Math.FloatBetween(2, 5);
+      const star = scene.add.circle(x, y, size, 0xffffff);
+      scene.physics.add.existing(star);
+      
+      // VALORE RIDOTTO: Le stelle ora valgono meno (da 50 a 150 circa)
+      star.val = Math.floor(size * 30); 
+      stars.add(star);
+    }
+
+    function update(time) {
+      const scene = this;
+      
+      player.body.x = Phaser.Math.Linear(player.body.x, targetX - 30, 0.04);
+      player.body.y = Phaser.Math.Linear(player.body.y, targetY - 30, 0.04);
+
+      // Movimento satelliti (fisica manuale per le orbite)
+      satellites.getChildren().forEach((s, i) => {
+        const d = 85 + (i * 40);
+        const spd = time * (0.001 / (1 + i * 0.1));
+        s.x = player.x + Math.cos(spd) * d;
+        s.y = player.y + Math.sin(spd) * d;
+      });
+
+      if(stars.countActive() < 100) spawnStar(scene);
+    }
+
+    function collectStar(collector, star) {
+      intensity += star.val;
+      star.destroy();
+      uiText.innerHTML = `Intensità: ${intensity} | Pianeti: ${satellites.getLength() + 1}`;
+      
+      // Feedback visivo quando un pianeta orbitante prende una stella
+      if (collector !== player) {
+          collector.setScale(1.2);
+          setTimeout(() => { if(collector) collector.setScale(1); }, 100);
+      }
+
+      if(intensity >= GOAL) evolve(collector.scene);
+    }
+
+    function evolve(scene) {
+      intensity = 0;
+      achievDiv.classList.add('show-achiev');
+      flash.alpha = 1;
+
+      scene.tweens.add({
+        targets: flash,
+        alpha: 0,
+        duration: 2000
+      });
+
+      setTimeout(() => { achievDiv.classList.remove('show-achiev'); }, 3000);
+
+      // Nuovo satellite fisico
+      const col = Phaser.Display.Color.RandomRGB().color;
+      const sat = scene.add.circle(player.x, player.y, 14, col).setStrokeStyle(2, 0xffffff);
+      scene.physics.add.existing(sat);
+      sat.body.setCircle(14);
+      satellites.add(sat);
+
+      scene.cameras.main.zoomTo(Math.max(0.25, scene.cameras.main.zoom * 0.85), 2000);
+    }
+  })();
+  </script>
+</body>
+</html>
